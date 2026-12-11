@@ -1,0 +1,8 @@
+-- Senaryo: hash | Sorgu türü: esitlik
+-- SELECT * FROM kullanicilar WHERE eposta = 'ddf9ce05359bdaf062cc71e915171027@ornek.com'
+
+Index Scan using ix_eposta on kullanicilar  (cost=0.00..8.02 rows=1 width=72) (actual time=0.013..0.015 rows=1 loops=1)
+  Index Cond: (eposta = 'ddf9ce05359bdaf062cc71e915171027@ornek.com'::text)
+  Buffers: shared hit=2
+Planning Time: 0.095 ms
+Execution Time: 0.032 ms

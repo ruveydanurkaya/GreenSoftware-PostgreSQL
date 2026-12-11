@@ -1,0 +1,14 @@
+-- Senaryo: btree | Sorgu türü: aralik
+-- SELECT count(*), avg(bakiye) FROM kullanicilar WHERE kayit_zamani >= '2021-06-09 19:55:56' AND kayit_zamani < '2021-06-09 20:55:56'
+
+Aggregate  (cost=180.25..180.26 rows=1 width=40) (actual time=0.133..0.134 rows=1 loops=1)
+  Buffers: shared hit=49
+  ->  Bitmap Heap Scan on kullanicilar  (cost=4.89..180.02 rows=45 width=6) (actual time=0.050..0.109 rows=46 loops=1)
+        Recheck Cond: ((kayit_zamani >= '2021-06-09 19:55:56'::timestamp without time zone) AND (kayit_zamani < '2021-06-09 20:55:56'::timestamp without time zone))
+        Heap Blocks: exact=46
+        Buffers: shared hit=49
+        ->  Bitmap Index Scan on ix_zaman  (cost=0.00..4.88 rows=45 width=0) (actual time=0.026..0.026 rows=46 loops=1)
+              Index Cond: ((kayit_zamani >= '2021-06-09 19:55:56'::timestamp without time zone) AND (kayit_zamani < '2021-06-09 20:55:56'::timestamp without time zone))
+              Buffers: shared hit=3
+Planning Time: 0.132 ms
+Execution Time: 0.173 ms

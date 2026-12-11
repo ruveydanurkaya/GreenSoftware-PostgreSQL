@@ -1,0 +1,11 @@
+-- Senaryo: indekssiz | Sorgu türü: aralik
+-- SELECT count(*), avg(bakiye) FROM kullanicilar WHERE kayit_zamani >= '2021-06-09 19:55:56' AND kayit_zamani < '2021-06-09 20:55:56'
+
+Aggregate  (cost=56688.21..56688.22 rows=1 width=40) (actual time=563.906..563.908 rows=1 loops=1)
+  Buffers: shared hit=2464 read=24224
+  ->  Seq Scan on kullanicilar  (cost=0.00..56688.00 rows=42 width=6) (actual time=12.891..563.625 rows=46 loops=1)
+        Filter: ((kayit_zamani >= '2021-06-09 19:55:56'::timestamp without time zone) AND (kayit_zamani < '2021-06-09 20:55:56'::timestamp without time zone))
+        Rows Removed by Filter: 1999954
+        Buffers: shared hit=2464 read=24224
+Planning Time: 0.085 ms
+Execution Time: 563.944 ms
