@@ -10,10 +10,11 @@ yeşil yazılım ölçütlerini ölçer: enerji, CO₂, disk alanı ve diske yaz
 |---|---|---|
 | Eşitlik sorgusu | `WHERE eposta = '...'` | B-Tree ve Hash'in ikisi de kullanılabilir |
 | Aralık sorgusu | `WHERE kayit_zamani >= ... AND < ...` (1 saat) | **Hash kullanılamaz**, yalnızca B-Tree işe yarar |
+| Aralık genişliği | Aynı aralık sorgusu 1 saat, 1 gün, 1 ay, 1 yıl | İndeksin avantajı ne zaman kayboluyor? |
 | İndeks oluşturma | `CREATE INDEX ... USING btree / hash` | İndeksin bir defalık enerji maliyeti |
 | İndeks boyutu | `pg_relation_size` | Ek disk alanı, yani depolama enerjisi |
 | Toplu ekleme | 200.000 satır `INSERT` | İndeks her yazmayı pahalılaştırır (enerji + WAL) |
-| Başabaş noktası | Kurulum enerjisi / sorgu başına tasarruf | İndeks kaç sorguda kendini geri öder? |
+| Başabaş noktası | (Kurulum + ek yazma enerjisi) / sorgu başına tasarruf | İndeks kaç sorguda kendini geri öder? |
 
 ## Enerji nasıl ölçülüyor?
 
@@ -36,7 +37,7 @@ Gerekenler: **PostgreSQL** (14 veya üstü) ve **Python 3.9+**.
 
 1. Bu klasördeki **`calistir.bat`** dosyasına çift tıklayın.
 2. PostgreSQL `postgres` kullanıcısının şifresini yazın.
-3. 5–10 dakika bekleyin. Sonuçlar oluşur:
+3. 8–15 dakika bekleyin. Sonuçlar oluşur:
    - `sonuclar/ozet.md`: tüm sayılar ve yorumlar
    - `sonuclar/ham_olcumler.csv`: her tekrarın ham verisi (Excel'de açılır)
    - `sonuclar/planlar/*.txt`: PostgreSQL'in sorgu planları (`EXPLAIN ANALYZE BUFFERS`)

@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PostgreSQL İndeks Mimarisi: B-Tree vs. Hash vs. İndekssiz</title>
+<style>
+  :root{
+    --yesil:#3d7a3f; --yesil-koyu:#1f3d22; --yesil-acik:#eef5ec;
+    --metin:#1b2419; --soluk:#5f6b5c; --cizgi:#dbe3d8; --zemin:#fbfcfc;
+    --mavi:#257de0; --turuncu:#f47230; --nane:#00b894;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:#1e2a22;font-family:"Segoe UI",system-ui,Arial,sans-serif;color:var(--metin)}
+
+  /* 1280x720 (16:9) sabit sahne; pencereye göre ölçeklenir */
+  #sahne{position:fixed;left:50%;top:50%;width:1280px;height:720px;transform-origin:center center}
+  .slayt{position:absolute;inset:0;display:none;flex-direction:column;overflow:hidden;background:var(--zemin);padding:44px 60px 64px}
+  .slayt.aktif{display:flex}
+  .slayt::before{content:"";position:absolute;left:0;top:0;width:10px;height:100%;background:var(--yesil)}
+  .ust{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--yesil)}
+  h2{font-size:35px;line-height:1.15;color:var(--yesil-koyu);margin:4px 0 18px}
+  h3{font-size:20px;color:var(--yesil-koyu);margin-bottom:8px}
+  ul{list-style:none}
+  li{position:relative;padding-left:20px;margin:8px 0;font-size:18px;line-height:1.4}
+  li::before{content:"";position:absolute;left:0;top:.52em;width:8px;height:8px;border-radius:2px;background:var(--yesil)}
+  .izgara{display:grid;gap:18px}
+  .s2{grid-template-columns:1fr 1fr}
+  .s3{grid-template-columns:repeat(3,1fr)}
+  .s4{grid-template-columns:repeat(4,1fr)}
+  .kart{background:#fff;border:1px solid var(--cizgi);border-radius:12px;padding:18px 20px}
+  .kart li{font-size:16px;margin:6px 0}
+  .kart p{font-size:16px;line-height:1.45}
+  .vurgu{background:var(--yesil-acik);border-color:#c9dcc4}
+  .buyuk{font-size:36px;font-weight:800;color:var(--yesil);line-height:1.1}
+  .etiket{font-size:14px;color:var(--soluk);margin-top:4px;line-height:1.35}
+  .mesaj{margin-top:auto;background:var(--yesil-koyu);color:#fff;border-radius:12px;padding:14px 20px;font-size:19px;line-height:1.4}
+  .not{font-size:13px;color:var(--soluk);margin-top:8px;line-height:1.4}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--cizgi);font-size:16px}
+  th,td{padding:9px 12px;border-bottom:1px solid var(--cizgi);text-align:right}
+  th{background:var(--yesil-acik);color:var(--yesil-koyu);font-weight:700}
+  th:first-child,td:first-child{text-align:left}
+  .sol th,.sol td{text-align:left}
+  figure{background:#fff;border:1px solid var(--cizgi);border-radius:12px;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0}
+  .sik th,.sik td{padding:5px 12px;font-size:15px}
+  figure img{display:block;max-width:100%;height:auto}
+  figcaption{font-size:13px;color:var(--soluk);margin-top:4px}
+  code,pre{font-family:Consolas,"Courier New",monospace}
+  code{background:var(--yesil-acik);padding:1px 6px;border-radius:5px;font-size:.92em}
+  pre{background:#1a2a1b;color:#e3f1df;border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.5;white-space:pre-wrap}
+  .nokta{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px}
+  a{color:var(--yesil)}
+
+  /* Ferah yerleşimler */
+  .orta{flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;min-height:0}
+  .metrik{text-align:center;padding:30px 20px}
+  .metrik h3{font-size:24px;margin-bottom:14px}
+  .metrik .deger{white-space:nowrap;font-size:72px;font-weight:800;line-height:1.05;letter-spacing:-.02em}
+  .metrik .deger small{font-size:26px;font-weight:600;letter-spacing:0;margin-left:6px;color:var(--soluk)}
+  .metrik .alt{font-size:19px;color:var(--soluk);margin-top:10px;line-height:1.6}
+  .metrik .kazanc{margin-top:18px;padding-top:16px;border-top:1px solid var(--cizgi);font-size:21px;line-height:1.6;color:var(--yesil-koyu)}
+  .serit{background:var(--yesil-acik);border:1px solid #c9dcc4;border-radius:10px;padding:12px 18px;font-size:17px;text-align:center;white-space:nowrap}
+  .serit.iri{font-size:25px;padding:18px}
+  .genis th,.genis td{padding:22px 18px;font-size:22px}
+
+  /* Kapak */
+  .kapak{justify-content:center;background:linear-gradient(135deg,#fbfcfc 60%,var(--yesil-acik))}
+  .kapak h1{font-size:52px;line-height:1.15;color:var(--yesil-koyu);margin:14px 0 18px;max-width:1000px}
+  .kapak p{font-size:22px;color:var(--soluk)}
+  .kapak dl{display:grid;grid-template-columns:150px 1fr;gap:10px;margin-top:42px;font-size:19px}
+  .kapak dt{font-weight:700;color:var(--yesil)}
+
+  /* Sade anlatım slaytları */
+  .ikili{display:grid;grid-template-columns:1.1fr 1fr;gap:40px;align-items:center}
+  ul.iri li{font-size:24px;margin:20px 0}
+  .cizim{padding:26px}
+  .adim{background:var(--yesil-acik);border-radius:10px;padding:18px;text-align:center;font-size:22px;font-weight:700}
+  .isaret{text-align:center;font-size:28px;font-weight:800;color:var(--yesil);line-height:1.5}
+  .buyukkart{padding:34px 28px;min-height:270px}
+  .buyukkart h3{font-size:28px}
+  .buyukkart p{font-size:21px}
+  .dev{font-size:70px;font-weight:800;line-height:1.2;margin:8px 0}
+  .dev.orta-boy{font-size:50px}
+  .oneri{font-size:25px;font-weight:600;padding:44px 32px}
+  .bolum{display:grid;grid-template-columns:110px 320px 1fr;align-items:center;padding:30px 0;border-bottom:1px solid var(--cizgi)}
+  .bolum b{font-size:40px;color:var(--yesil)}
+  .bolum span{font-size:27px;font-weight:700}
+  .bolum i{font-style:normal;font-size:20px;color:var(--soluk)}
+  td.iyi{color:var(--yesil);font-weight:700}
+  td.kotu{color:#b3261e;font-weight:700}
+
+  /* Koyu kapak ve kapanış */
+  .slayt.kapak{background:var(--yesil-koyu);color:#fff}
+  .kapak .ust{color:#b5dbaa}
+  .kapak h1{color:#fff}
+  .kapak p{color:#d6e6d1}
+  .kapak a{color:#d6e6d1}
+  .haplar{display:flex;gap:16px;margin-top:70px}
+  .haplar span{padding:10px 24px;border-radius:999px;font-weight:700;font-size:19px;color:var(--metin)}
+  .isimler{margin-top:90px;font-size:21px;color:#d6e6d1}
+  .slayt.son{align-items:center;text-align:center}
+
+  /* Teknik benchmark kimliği */
+  :root{--sinir:#D6D3CB;--mono:Consolas,"Courier New",monospace;--serif:Georgia,"Times New Roman",serif}
+  .slayt{padding:66px 60px 60px}
+  .slayt::before{width:3px}
+  h1,h2{font-family:"Segoe UI",system-ui,Arial,sans-serif;font-weight:700;letter-spacing:-.01em}
+  .buyuk,.dev,.metrik .deger,td,th,.bolum b{font-variant-numeric:tabular-nums}
+  .dev{font-size:64px;letter-spacing:-.02em}
+  .dev.orta-boy{font-size:48px}
+  .metrik .deger{font-size:68px;letter-spacing:-.02em}
+  .tust,.talt{font-family:"Segoe UI",system-ui,Arial,sans-serif!important}
+  .kart,figure,.serit,.mesaj,pre,.adim,code,table,.haplar span{border-radius:3px;box-shadow:none}
+  .kart,figure,table,.serit{border:1px solid var(--sinir)}
+  .kart{border-left:3px solid var(--yesil)}
+  .kart.vurgu{border-left-color:var(--yesil-koyu)}
+  th,td{border-bottom-color:var(--sinir)}
+  .bolum{border-bottom-color:var(--sinir)}
+  .metrik .kazanc{border-top-color:var(--sinir)}
+  .tust,.talt{position:absolute;left:60px;right:60px;display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--soluk);text-transform:uppercase}
+  .tust{top:16px;padding-bottom:7px;border-bottom:1px solid var(--sinir)}
+  .talt{bottom:14px;padding-top:7px;border-top:1px solid var(--sinir)}
+  .kapak .tust,.kapak .talt{color:#a9c3a2;border-color:rgba(255,255,255,.22)}
+
+  /* Yeni nesil, göz yormayan tema */
+  :root{
+    --yesil:#4c9a5b; --yesil-koyu:#2f5e38; --yesil-acik:#edf6ee;
+    --metin:#26322a; --soluk:#69766c; --cizgi:#e3e9e2; --sinir:#e1e7df; --zemin:#f7f9f6;
+  }
+  .slayt{background:var(--zemin)}
+  .slayt::before{width:0}
+  h2{color:var(--metin)}
+  h3{color:var(--metin)}
+  .ust{color:var(--yesil)}
+  .kart,figure,table,.serit{border:1px solid var(--sinir);border-radius:12px;box-shadow:0 1px 2px rgba(38,50,42,.04),0 4px 14px rgba(38,50,42,.04)}
+  .kart{border-left:1px solid var(--sinir)}
+  table{overflow:hidden;border-collapse:separate;border-spacing:0}
+  th{background:#f3f7f2;color:var(--metin)}
+  .vurgu,.kart.vurgu{background:var(--yesil-acik);border-color:#d3e6d5}
+  .serit{background:#fff;border-color:var(--sinir)}
+  .mesaj{background:var(--yesil-acik);color:var(--yesil-koyu);border:1px solid #d3e6d5;border-left:4px solid var(--yesil);border-radius:12px;font-weight:600}
+  .buyuk,.isaret,.bolum b{color:var(--yesil)}
+  .adim{background:var(--yesil-acik);border-radius:10px;color:var(--yesil-koyu)}
+  code{background:var(--yesil-acik);border-radius:6px}
+  pre{background:#25332a;color:#e6f2e6;border-radius:10px}
+  li::before{border-radius:50%;background:var(--yesil)}
+  td.iyi{color:#3f8a4e}
+  td.kotu{color:#c0503f}
+  .tust,.talt{color:#8a968d}
+  .tust{border-bottom-color:var(--sinir)}
+  .talt{border-top-color:var(--sinir)}
+
+  .slayt.kapak{background:linear-gradient(135deg,#2f5e38 0%,#3f7d4a 100%)}
+  .kapak .ust{color:#cfe8cf}
+  .kapak p,.kapak a,.isimler{color:#e3f1e2}
+  .kapak .tust,.kapak .talt{color:#bcd8bd;border-color:rgba(255,255,255,.2)}
+  .haplar span{border-radius:999px}
+
+  #kontrol{background:rgba(38,50,42,.82)}
+  #kontrol button:hover,#kontrol button:focus-visible{background:var(--yesil)}
+
+  /* Kapak: diğer slaytlarla aynı açık tema */
+  .slayt.havali{justify-content:center;background:
+    radial-gradient(760px 460px at 82% 42%,rgba(76,154,91,.10),transparent 65%),var(--zemin)}
+  .slayt.havali::before{content:"";position:absolute;left:0;top:0;width:100%;height:7px;background:linear-gradient(90deg,var(--yesil-koyu),var(--yesil),#8fd19a)}
+  .kapak-izgara{position:relative;z-index:1;display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:24px}
+  .rozet{display:inline-flex;align-items:center;gap:10px;padding:7px 16px;border-radius:999px;background:var(--yesil-acik);border:1px solid #d3e6d5;font-size:14px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--yesil-koyu)}
+  .canli{width:9px;height:9px;border-radius:50%;background:var(--yesil);box-shadow:0 0 0 4px rgba(76,154,91,.2)}
+  .havali h1{font-size:66px;line-height:1.02;letter-spacing:-.025em;margin:22px 0 14px;color:var(--metin)}
+  .altbaslik{font-size:30px;font-weight:700;margin-bottom:14px}
+  .altbaslik i{font-style:normal;font-weight:400;color:var(--soluk);margin:0 4px}
+  .altbaslik .c1{color:var(--turuncu)}.altbaslik .c2{color:var(--nane)}.altbaslik .c3{color:var(--mavi)}
+  .havali p{font-size:19px;color:var(--soluk)}
+  .ozet-cip{display:flex;gap:12px;margin-top:30px}
+  .ozet-cip div{padding:12px 18px;border-radius:12px;background:#fff;border:1px solid var(--sinir);box-shadow:0 1px 2px rgba(38,50,42,.04),0 4px 14px rgba(38,50,42,.04)}
+  .ozet-cip b{display:block;font-size:24px;color:var(--yesil);font-variant-numeric:tabular-nums}
+  .ozet-cip span{font-size:13px;color:var(--soluk);letter-spacing:.04em}
+  .havali .isimler{margin-top:34px;font-size:19px;color:var(--metin);font-weight:600}
+  .kapak-cizim{width:100%;max-height:460px;overflow:visible}
+
+  /* Sade sonuç slaytları */
+  .aciklama{font-size:22px;color:var(--soluk);text-align:center}
+  .adimlar{display:grid;grid-template-columns:1fr 40px 1fr 40px 1fr 40px 1fr;align-items:center}
+  .ok{text-align:center;font-size:30px;color:var(--soluk)}
+  .genislik{text-align:center;padding:30px 12px}
+  .genislik span{display:block;font-size:22px;font-weight:600;color:var(--soluk)}
+  .genislik b{display:block;font-size:62px;line-height:1.15;margin:8px 0;font-variant-numeric:tabular-nums}
+  .genislik i{font-style:normal;font-size:15px;color:var(--soluk)}
+  .g1 b{color:var(--yesil)}.g2 b{color:#6aa86f}.g3 b{color:#9aa79c}.g4 b{color:#9aa79c}
+  .g1{background:var(--yesil-acik);border-color:#d3e6d5}
+  .cubuklar{display:flex;justify-content:center;align-items:flex-end;gap:90px;padding:24px 40px 18px}
+  .cubuk{display:flex;flex-direction:column;align-items:center;width:170px}
+  .cubuk b{font-size:28px;margin-bottom:8px;font-variant-numeric:tabular-nums}
+  .bar{width:130px;border-radius:8px 8px 0 0}
+  .cubuk span{height:62px;margin-top:0;padding-top:8px;border-top:2px solid var(--sinir);width:100%;text-align:center;font-size:20px;font-weight:600}
+  .cubuk em{display:block;font-style:normal;font-size:15px;font-weight:400;color:var(--soluk)}
+
+  /* Veriden sonuca dört adım */
+  .da{justify-content:center;gap:20px}
+  .da-adimlar{display:grid;grid-template-columns:1fr 34px 1fr 34px 1fr 34px 1fr;align-items:stretch}
+  .da-adimlar .kart{padding:12px 16px}
+  .da-adimlar h3{font-size:18px;margin-bottom:4px}
+  .da-adimlar p{font-size:15px;line-height:1.4}
+  .da-ok{display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--yesil)}
+  .da-alt{display:grid;grid-template-columns:1.15fr .85fr;align-items:stretch;gap:18px}
+  .da-kart{display:flex;flex-direction:column;padding:18px 20px}
+  .da-kart h3{font-size:19px;margin-bottom:12px}
+  .da-pre{font-size:13.5px;line-height:1.75;margin:0;white-space:pre-wrap}
+  .da-kart:first-child .da-pre{flex:1}
+  .yorum{color:#8fa596}
+  .da-liste{margin:14px 0 0}
+  .da-liste li{font-size:16px;margin:7px 0}
+  .da-repo{margin-top:auto;padding-top:12px;border-top:1px solid var(--sinir);font-size:15px}
+
+  /* Tüm slaytlarda üst yeşil şerit */
+  .slayt{padding-top:50px}
+  .slayt::before{content:"";position:absolute;left:0;top:0;width:100%;height:7px;z-index:2;background:linear-gradient(90deg,var(--yesil-koyu),var(--yesil),#8fd19a)}
+
+  /* Disk slaytı: yatay yığılmış çubuk */
+
+  .yigin-kutu{display:flex;flex-direction:column;width:150px}
+  .yigin-tablo,.yigin-ix{display:flex;align-items:center;justify-content:center}
+  .yigin-tablo{background:#d5dbd4;border-radius:0}
+  .yigin-ix{background:var(--yesil);border-radius:8px 8px 0 0;color:#fff}
+  .yigin-kutu>.yigin-tablo:first-child{border-radius:8px 8px 0 0}
+  .yigin-tablo span,.yigin-ix span{font-size:15px;font-weight:600}
+  .yigin-tablo span{color:var(--metin)}
+  .cubuk.yigin{width:190px}
+  .yigin-kutu span{height:auto;margin:0;padding:0;border:0;width:auto;text-align:center}
+
+  .slayt.son::before{display:none}
+  .slayt.son .talt{display:none}
+
+  /* Alt kontrol çubuğu */
+  #kontrol{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:8px;align-items:center;background:rgba(27,36,25,.88);border-radius:999px;padding:6px 10px;z-index:10;color:#fff;font-size:14px;transition:opacity .3s}
+  #kontrol button{border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:999px;padding:6px 14px;cursor:pointer;font:inherit}
+  #kontrol button:hover,#kontrol button:focus-visible{background:var(--yesil)}
+  #sayac{min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
+  :fullscreen #kontrol{opacity:.15}
+  :fullscreen #kontrol:hover{opacity:1}
+
+  /* PDF: her slayt tam 1 yatay sayfa */
+  @page{size:1280px 720px;margin:0}
+  @media print{
+    html,body{height:auto;overflow:visible;background:#fff}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #sahne{position:static;transform:none!important;width:1280px;height:auto}
+    .slayt{position:relative;display:flex!important;width:1280px;height:720px;break-after:page;page-break-after:always;break-inside:avoid}
+    .slayt:last-child{break-after:auto;page-break-after:auto}
+    #kontrol{display:none}
+  }
+</style>
+</head>
+<body>
+<main id="sahne">
+
+<!-- 1 -->
+<section class="slayt havali">
+  <div class="talt"><span></span><span></span></div>
+  <div class="kapak-izgara">
+    <div>
+      <div class="rozet"><span class="canli"></span>Yeşil Yazılım · Dönem Projesi</div>
+      <h1>PostgreSQL<br>İndeks Mimarisi</h1>
+      <div class="altbaslik"><b class="c1">B-Tree</b> <i>vs.</i> <b class="c2">Hash</b> <i>vs.</i> <b class="c3">İndekssiz</b></div>
+      <p>Hız, enerji, disk ve karbon açısından ölçülmüş bir karşılaştırma</p>
+      <div class="ozet-cip">
+        <div><b>2M</b><span>satır</span></div>
+        <div><b>26.713 → 5</b><span>okunan sayfa</span></div>
+        <div><b>3.376×</b><span>daha az enerji</span></div>
+      </div>
+      <div class="isimler">Aynur Altıntaş &amp; Rüveyda Nur Kaya </div>
+    </div>
+    <svg class="kapak-cizim" viewBox="0 0 440 440" aria-hidden="true">
+      <defs>
+        <radialGradient id="parilti" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#cfe8d2" stop-opacity=".95"/><stop offset="1" stop-color="#cfe8d2" stop-opacity="0"/></radialGradient>
+        <linearGradient id="govde" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3f8a4e"/><stop offset=".55" stop-color="#5fae6c"/><stop offset="1" stop-color="#3f8a4e"/></linearGradient>
+        <linearGradient id="yaprak" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3f8a4e"/><stop offset="1" stop-color="#8fd19a"/></linearGradient>
+      </defs>
+      <circle cx="220" cy="225" r="205" fill="url(#parilti)"/>
+      <circle cx="220" cy="225" r="168" fill="none" stroke="#4c9a5b" stroke-opacity=".18"/>
+      <circle cx="220" cy="225" r="128" fill="none" stroke="#4c9a5b" stroke-opacity=".14" stroke-dasharray="3 7"/>
+      <!-- veritabanı -->
+      <path d="M150 170v120c0 19 31 34 70 34s70-15 70-34V170" fill="url(#govde)"/>
+      <path d="M150 210c0 19 31 34 70 34s70-15 70-34M150 250c0 19 31 34 70 34s70-15 70-34" fill="none" stroke="#2f5e38" stroke-opacity=".45" stroke-width="2"/>
+      <ellipse cx="220" cy="170" rx="70" ry="34" fill="#8fd19a"/>
+      <ellipse cx="220" cy="170" rx="70" ry="34" fill="none" stroke="#2f5e38" stroke-opacity=".35" stroke-width="2"/>
+      <!-- yaprak -->
+      <path d="M220 168c0-30 6-52 30-70" fill="none" stroke="#2f5e38" stroke-width="4" stroke-linecap="round"/>
+      <path d="M250 98c4-30 30-48 66-46-2 36-24 60-66 46z" fill="url(#yaprak)"/>
+      <path d="M252 96c16-12 34-24 56-36" fill="none" stroke="#e8f5e9" stroke-opacity=".7" stroke-width="2" stroke-linecap="round"/>
+      <path d="M228 132c-10-22-32-32-58-28 4 26 26 40 58 28z" fill="url(#yaprak)" opacity=".85"/>
+      <!-- yöntem etiketleri -->
+      <g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">
+        <g transform="translate(18 214)"><rect width="104" height="34" rx="17" fill="#fff" stroke="#d6ded5"/><circle cx="18" cy="17" r="6" fill="#257de0"/><text x="31" y="22" fill="#26322a">İndekssiz</text></g>
+        <g transform="translate(318 168)"><rect width="96" height="34" rx="17" fill="#fff" stroke="#d6ded5"/><circle cx="18" cy="17" r="6" fill="#f47230"/><text x="31" y="22" fill="#26322a">B-Tree</text></g>
+        <g transform="translate(312 300)"><rect width="84" height="34" rx="17" fill="#fff" stroke="#d6ded5"/><circle cx="18" cy="17" r="6" fill="#00b894"/><text x="31" y="22" fill="#26322a">Hash</text></g>
+      </g>
+      <g fill="none" stroke="#b9c6bb" stroke-width="1.5" stroke-dasharray="3 5">
+        <path d="M122 231H150"/><path d="M318 185H290"/><path d="M312 317C300 317 296 300 290 292"/>
+      </g>
+      <g font-family="Consolas, monospace" font-size="12" fill="#69766c" text-anchor="middle">
+        <text x="220" y="372">CPU süresi × TDP → enerji → CO₂</text>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">Giriş</div>
+  <h2>İçindekiler</h2>
+  <div class="orta" style="gap:0"><div class="bolum"><b>01</b><span>Konu Anlatımı</span><i>İndeks kavramı, B-Tree ve Hash yapıları</i></div><div class="bolum"><b>02</b><span>Demo</span><i>Deney düzeneği ve ölçüm yöntemi</i></div><div class="bolum"><b>03</b><span>Sonuçlar</span><i>Arama, ekleme, disk ve başabaş</i></div><div class="bolum"><b>04</b><span>Ödünleşim</span><i>Yöntem seçimi, öneriler ve kısıtlar</i></div></div>
+</section>
+
+<!-- 3 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">1 · Konu anlatımı</div>
+  <h2>İndeks nedir?</h2>
+  <div class="orta"><div class="izgara s3">
+    <div class="kart buyukkart" style="border-top:3px solid var(--mavi);border-left:1px solid var(--sinir)"><h3>İndekssiz</h3><p> Kitabın her sayfasını tek tek okursunuz.</p> <p> Veritabanında: Tüm satırlar taranır; veri büyüdükçe süre ve enerji artar.</p></div>
+    <div class="kart buyukkart" style="border-top:3px solid var(--turuncu);border-left:1px solid var(--sinir)"><h3>B-Tree</h3><p> Kitabın sonundaki alfabetik dizine bakarsınız.</p> <p> Veritabanında: Veriler sıralı tutulur; hem tek kayıt (=) hem aralık (< >) sorgularında çalışır.</p></div>
+    <div class="kart buyukkart" style="border-top:3px solid var(--nane);border-left:1px solid var(--sinir)"><h3>Hash</h3><p> Numarası belli dolaba doğrudan gidersiniz.</p> <p> Veritabanında: Değer doğrudan adrese çevrilir; yalnızca tam eşleşmede (=) çalışır.</p></div>
+  </div></div>
+</section>
+
+
+<!-- 4 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">1 · Konu anlatımı</div>
+  <h2><span class="nokta" style="background:var(--mavi)"></span>İndekssiz arama</h2>
+  <div class="orta"><div class="ikili">
+    <ul class="iri"><li>PostgreSQL tüm tabloyu baştan sona okur.</li><li>Tablo büyüdükçe arama yavaşlar.</li><li>Ek disk alanı gerekmez.</li><li>Veri eklemek hızlıdır.</li></ul>
+    <div class="kart cizim"><svg viewBox="0 0 400 280" width="100%"><g fill="#9cc4f2"><rect x="50" y="10" width="340" height="28" rx="6"/><rect x="50" y="48" width="340" height="28" rx="6"/><rect x="50" y="86" width="340" height="28" rx="6"/><rect x="50" y="124" width="340" height="28" rx="6"/><rect x="50" y="162" width="340" height="28" rx="6"/><rect x="50" y="200" width="340" height="28" rx="6"/></g><rect x="50" y="238" width="340" height="28" rx="6" fill="#17211d"/><path d="M22 10V262M12 250l10 14 10-14" fill="none" stroke="#257de0" stroke-width="4"/></svg></div>
+  </div></div>
+</section>
+
+<!-- 5 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">1 · Konu anlatımı</div>
+  <h2><span class="nokta" style="background:var(--turuncu)"></span>B-Tree</h2>
+  <div class="orta"><div class="ikili">
+    <ul class="iri"><li>Değerler sıralı bir ağaçta tutulur.</li><li>Aranan değer birkaç adımda bulunur.</li><li>Eşitlik ve aralık aramasında çalışır.</li><li>PostgreSQL’in varsayılan indeksidir.</li></ul>
+    <div class="kart cizim"><svg viewBox="0 0 400 260" width="100%">
+<path d="M200 50L100 110M100 150L50 210M100 150L150 210M300 150L350 210" stroke="#c9d3ce" stroke-width="3" fill="none"/>
+<path d="M200 50L300 110M300 150L250 210" stroke="#f47230" stroke-width="4" fill="none"/>
+<g fill="#f47230"><rect x="155" y="10" width="90" height="40" rx="8"/><rect x="255" y="110" width="90" height="40" rx="8"/><rect x="210" y="210" width="80" height="40" rx="8"/></g>
+<g fill="#e7ede9"><rect x="55" y="110" width="90" height="40" rx="8"/><rect x="10" y="210" width="80" height="40" rx="8"/><rect x="110" y="210" width="80" height="40" rx="8"/><rect x="310" y="210" width="80" height="40" rx="8"/></g></svg></div>
+  </div></div>
+</section>
+
+<!-- 6 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">1 · Konu anlatımı</div>
+  <h2><span class="nokta" style="background:var(--nane)"></span>Hash</h2>
+  <div class="orta"><div class="ikili">
+    <ul class="iri"><li>Aranan değer bir numaraya çevrilir.</li><li>Numara, bakılacak kovayı gösterir.</li><li>Yalnızca “eşittir” aramasında çalışır.</li><li>Sıra bilgisi olmadığı için aralık aranamaz.</li></ul>
+    <div class="kart cizim"><svg viewBox="0 0 400 270" width="100%">
+<g fill="#e7ede9"><rect x="300" y="8" width="90" height="34" rx="6"/><rect x="300" y="52" width="90" height="34" rx="6"/><rect x="300" y="96" width="90" height="34" rx="6"/><rect x="300" y="184" width="90" height="34" rx="6"/><rect x="300" y="228" width="90" height="34" rx="6"/><rect x="8" y="115" width="110" height="44" rx="8"/></g>
+<rect x="300" y="140" width="90" height="34" rx="6" fill="#00b894"/>
+<circle cx="200" cy="137" r="40" fill="#00b894"/>
+<path d="M122 137H152M144 130l9 7-9 7" stroke="#17211d" stroke-width="3" fill="none"/>
+<path d="M242 137C265 137 268 157 294 157M285 150l10 7-10 7" stroke="#00b894" stroke-width="4" fill="none"/>
+<text x="63" y="143" text-anchor="middle" font-size="18" font-weight="700" fill="#17211d">e-posta</text>
+<text x="200" y="147" text-anchor="middle" font-size="28" font-weight="800" fill="#07402f">3</text></svg></div>
+  </div></div>
+</section>
+
+<!-- 7 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">1 · Konu anlatımı</div>
+  <h2>Üç yöntemin karşılaştırması</h2>
+  <div class="orta"><table class="genis sol">
+    <tr><th></th><th>İndekssiz</th><th>B-Tree</th><th>Hash</th></tr>
+    <tr><td>Tek kayıt bulma</td><td class="kotu">Yavaş</td><td class="iyi">Hızlı</td><td class="iyi">Hızlı</td></tr>
+    <tr><td>Dar aralık bulma</td><td class="kotu">Yavaş</td><td class="iyi">Hızlı</td><td class="kotu">Yapamaz</td></tr>
+    <tr><td>Veri ekleme</td><td class="iyi">Hızlı</td><td class="kotu">Yavaşlar</td><td class="kotu">Yavaşlar</td></tr>
+    <tr><td>Ek disk alanı</td><td class="iyi">Yok</td><td class="kotu">Var</td><td class="kotu">Var</td></tr>
+  </table></div>
+</section>
+
+<!-- 8 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">2 · Demo</div>
+  <h2>Deneyi nasıl yaptık?</h2>
+  <div class="orta"><div class="izgara s3">
+    <div class="kart buyukkart"><p>Sahte veri</p><div class="dev">2 milyon</div><p>satırlık tablo</p></div>
+    <div class="kart buyukkart"><p>Yöntem</p><div class="dev">3</div><p>aynı veri, aynı sorgular</p></div>
+    <div class="kart buyukkart"><p>Tekrar</p><div class="dev">3</div><p>sonuç olarak medyan</p></div>
+  </div>
+  <div class="serit">PostgreSQL 18.3 · 16 mantıksal çekirdek · paralel sorgu ve JIT kapalı</div></div>
+</section>
+
+<!-- 9 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">2 · Demo</div>
+  <h2>Enerjiyi nasıl hesapladık?</h2>
+  <div class="orta"><div class="ikili">
+    <ul class="iri"><li>PostgreSQL sürecinin işlemci süresini ölçtük.</li><li>Bu süreyi çekirdek başına güçle çarptık (45 W / 16).</li><li>CO₂ için 475 g/kWh kullandık.</li><li>Sonuç ölçüm değil, <b>tahmindir</b>.</li></ul>
+    <div class="kart cizim"><div class="adim">İşlemci süresi</div><div class="isaret">×</div><div class="adim">İşlemci gücü</div><div class="isaret">=</div><div class="adim">Tahmini enerji</div><p class="not">Katsayı kaynağı: Ember / Our World in Data, Türkiye 2025: 474,7 g/kWh</p></div>
+  </div></div>
+</section>
+
+<!-- 10 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">2 · Demo</div>
+  <h2>Veriden sonuca dört adım</h2>
+  <div class="orta da">
+    <div class="da-adimlar">
+      <div class="kart"><h3>1. Veri üret</h3><p><code>veri_uret.sql</code> sabit tohumla aynı veriyi yeniden üretir.</p></div>
+      <div class="da-ok">→</div>
+      <div class="kart"><h3>2. Üç senaryo</h3><p>İndekssiz, B-Tree, Hash: <code>eposta</code> ve <code>kayit_zamani</code>.</p></div>
+      <div class="da-ok">→</div>
+      <div class="kart"><h3>3. Ölç</h3><p><code>EXPLAIN (ANALYZE, BUFFERS)</code>, CPU süresi, boyut, WAL.</p></div>
+      <div class="da-ok">→</div>
+      <div class="kart"><h3>4. Raporla</h3><p><code>sonuclar/ozet.md</code> ve grafikler üretilir.</p></div>
+    </div>
+    <div class="da-alt">
+      <div class="kart da-kart">
+        <h3>Canlı EXPLAIN kontrolü</h3>
+<pre class="da-pre"><span class="yorum">-- 1. İndekssiz (Seq Scan: 26.713 sayfa)</span>
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM demo_indekssiz WHERE eposta = '...';
+<span class="yorum">-- 2. B-Tree İndeksli (Index Scan: 5 sayfa)</span>
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM demo_btree WHERE eposta = '...';</pre>
+      </div>
+      <div class="kart da-kart">
+        <h3>Tam otomasyon ve çıktılar</h3>
+<pre class="da-pre">.\calistir.bat --tdp 45</pre>
+        <ul class="da-liste">
+          <li>Her senaryo 3 kez, sonuç olarak medyan</li>
+          <li><code>sonuclar/ozet.md</code> özet tablo</li>
+          <li><code>grafikler/</code> içinde 13 PNG grafik</li>
+        </ul>
+        <div class="da-repo"><a href="https://github.com/ruveydanurkaya/GreenSoftware-PostgreSQL">github.com/ruveydanurkaya/GreenSoftware-PostgreSQL</a></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 11 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">2 · Demo</div>
+  <h2>Aynı arama, üç farklı yol</h2>
+  <div class="orta"><div class="izgara s3">
+    <div class="kart buyukkart" style="border-top:3px solid var(--mavi);border-left:1px solid var(--sinir)"><h3>İndekssiz</h3><div class="dev">26.713</div><p>sayfa okudu</p></div>
+    <div class="kart buyukkart" style="border-top:3px solid var(--turuncu);border-left:1px solid var(--sinir)"><h3>B-Tree</h3><div class="dev">5</div><p>sayfa okudu</p></div>
+    <div class="kart buyukkart" style="border-top:3px solid var(--nane);border-left:1px solid var(--sinir)"><h3>Hash</h3><div class="dev">2</div><p>sayfa okudu</p></div>
+  </div>
+  <div class="serit iri">Tek bir e-posta adresini aradık.</div></div>
+</section>
+
+<!-- 12 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">3 · Sonuçlar · Eşitlik sorgusu</div>
+  <h2>İndeks, tek kayıt aramasında binlerce kat kazandırıyor</h2>
+  <div class="orta">
+    <div class="izgara s3">
+      <div class="kart metrik">
+        <h3><span class="nokta" style="background:var(--mavi)"></span>İndekssiz</h3>
+        <div class="deger">531,975<small>ms</small></div>
+        <div class="alt">1.054,688 mJ / sorgu<br>1 milyon sorgu: 139,2 g CO₂</div>
+        <div class="kazanc">Karşılaştırma tabanı<br>tüm tabloyu tarar</div>
+      </div>
+      <div class="kart metrik vurgu">
+        <h3><span class="nokta" style="background:var(--turuncu)"></span>B-Tree</h3>
+        <div class="deger">0,137<small>ms</small></div>
+        <div class="alt">0,312 mJ / sorgu<br>1 milyon sorgu: 0,04 g CO₂</div>
+        <div class="kazanc"><b>3.873×</b> daha hızlı<br><b>3.376×</b> daha az enerji</div>
+      </div>
+      <div class="kart metrik vurgu">
+        <h3><span class="nokta" style="background:var(--nane)"></span>Hash</h3>
+        <div class="deger">0,119<small>ms</small></div>
+        <div class="alt">0,259 mJ / sorgu<br>1 milyon sorgu: 0,03 g CO₂</div>
+        <div class="kazanc"><b>4.473×</b> daha hızlı<br><b>4.077×</b> daha az enerji</div>
+      </div>
+    </div>
+  </div>
+  <div class="mesaj">B-Tree ve Hash eşitlikte neredeyse başa baş: asıl fark indeksli ile indekssiz arasında.</div>
+</section>
+
+<!-- 13 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">3 · Sonuçlar · Aralık sorgusu</div>
+  <h2>Aralık büyüdükçe B-Tree avantajı eriyor</h2>
+  <div class="orta">
+    <p class="aciklama">B-Tree, indekssiz aramadan kaç kat hızlı?</p>
+    <div class="adimlar">
+      <div class="kart genislik g1"><span>1 saat</span><b>730×</b><i>0,73 ms ↔ 533 ms</i></div>
+      <div class="ok">→</div>
+      <div class="kart genislik g2"><span>1 gün</span><b>45×</b><i>10,5 ms ↔ 476 ms</i></div>
+      <div class="ok">→</div>
+      <div class="kart genislik g3"><span>1 ay</span><b>1,5×</b><i>315 ms ↔ 459 ms</i></div>
+      <div class="ok">→</div>
+      <div class="kart genislik g4"><span>1 yıl</span><b>1,3×</b><i>473 ms ↔ 607 ms</i></div>
+    </div>
+    <div class="serit iri">Az satır seçerken indeks çok güçlü; çok satır getirirken kazanç neredeyse kayboluyor.</div>
+  </div>
+</section>
+
+<!-- 14 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">3 · Sonuçlar · Yazma ve kurulum</div>
+  <h2>İndeksin bedeli her yazmada ödenir</h2>
+  <div class="orta">
+    <p class="aciklama">200.000 satır eklemenin enerjisi</p>
+    <div class="kart cubuklar">
+      <div class="cubuk"><b>8,7 J</b><div class="bar" style="height:36px;background:var(--mavi)"></div><span>İndekssiz <em>temel</em></span></div>
+      <div class="cubuk"><b>52,5 J</b><div class="bar" style="height:220px;background:var(--turuncu)"></div><span>B-Tree <em>6,0× daha fazla</em></span></div>
+      <div class="cubuk"><b>18,4 J</b><div class="bar" style="height:77px;background:var(--nane)"></div><span>Hash <em>2,1× daha fazla</em></span></div>
+    </div>
+    <div class="serit">Diske yazılan günlük (WAL) de artıyor: B-Tree'de <b>9,7×</b>, Hash'te <b>4,5×</b></div>
+  </div>
+</section>
+
+<!-- 15 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">3 · Sonuçlar · Disk kullanımı</div>
+  <h2>İndeks, tablonun yanında ek yer kaplar</h2>
+  <div class="orta">
+    <p class="aciklama">Toplam disk kullanımı: tablo + indeksler</p>
+    <div class="kart cubuklar">
+      <div class="cubuk yigin"><b>209 MB</b><div class="yigin-kutu"><div class="yigin-tablo" style="height:142px"><span>tablo 209 MB</span></div></div><span>İndekssiz <em>ek yer yok</em></span></div>
+      <div class="cubuk yigin"><b>381 MB</b><div class="yigin-kutu"><div class="yigin-ix" style="height:117px"><span>indeksler 172 MB</span></div><div class="yigin-tablo" style="height:142px"><span>tablo 209 MB</span></div></div><span>B-Tree <em>+%82</em></span></div>
+      <div class="cubuk yigin"><b>337 MB</b><div class="yigin-kutu"><div class="yigin-ix" style="height:87px"><span>indeksler 128 MB</span></div><div class="yigin-tablo" style="height:142px"><span>tablo 209 MB</span></div></div><span>Hash <em>+%61</em></span></div>
+    </div>
+    <div class="izgara s2">
+      <div class="serit"><b>eposta</b> (uzun metin): Hash <b>64 MB</b> · B-Tree <b>129 MB</b></div>
+      <div class="serit"><b>kayit_zamani</b> (tarih-saat): B-Tree <b>43 MB</b> · Hash <b>64 MB</b></div>
+    </div>
+  </div>
+</section>
+
+<!-- 16 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">3 · Sonuçlar · Başabaş noktası</div>
+  <h2>İndeks, enerjisini kaç sorguda geri öder?</h2>
+  <div class="orta">
+    <div class="izgara" style="grid-template-columns:1.35fr 1fr;align-items:center">
+      <figure><img src="../grafikler/sunum_basabas.png" alt="Kurulum ve yazma maliyeti dahil başabaş noktası" style="width:100%"><figcaption>Kurulum + 200.000 satır yazma dahil</figcaption></figure>
+      <table class="genis">
+        <tr><th>Eşitlik sorgusu</th><th>B-Tree</th><th>Hash</th></tr>
+        <tr><td>Yalnız kurulum</td><td>~82</td><td>~18</td></tr>
+        <tr><td>Kurulum + yazma<br><span class="etiket">üst sınır</span></td><td><b>~123</b></td><td><b>~27</b></td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 17 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">4 · Ödünleşim</div>
+  <h2>Hangisini ne zaman seçmeli?</h2>
+  <div class="orta"><div class="izgara s3">
+    <div class="kart buyukkart" style="border-top:3px solid var(--turuncu);border-left:1px solid var(--sinir)"><p>Çok okunuyor, aralık da aranıyorsa</p><div class="dev orta-boy">B-Tree</div><p>Eşitlik ve aralık aramasında çalışır.</p></div>
+    <div class="kart buyukkart" style="border-top:3px solid var(--nane);border-left:1px solid var(--sinir)"><p>Yalnızca “eşittir” aranıyorsa</p><div class="dev orta-boy">Hash</div><p>Uzun değerlerde az yer kaplar.</p></div>
+    <div class="kart buyukkart" style="border-top:3px solid var(--mavi);border-left:1px solid var(--sinir)"><p>Çok yazılıp neredeyse hiç aranmıyorsa</p><div class="dev orta-boy">İndekssiz</div><p>Boşuna enerji ve disk harcanmaz.</p></div>
+  </div>
+  <div class="serit">Sorgu tablonun büyük kısmını getiriyorsa indeksin kazancı küçülür (1 yıllık aralıkta ~1,3×).</div></div>
+</section>
+
+<!-- 18 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">4 · Ödünleşim</div>
+  <h2>Önerilerimiz</h2>
+  <div class="orta"><div class="izgara s2">
+    <div class="kart oneri">Sık aranan sütunlara indeks ekleyin.</div>
+    <div class="kart oneri">Hiç kullanılmayan indeksleri silin.</div>
+    <div class="kart oneri">Emin değilseniz B-Tree seçin.</div>
+    <div class="kart oneri">Hash’i yalnızca “eşittir” aramalarında kullanın.</div>
+  </div></div>
+</section>
+
+<!-- 19 -->
+<section class="slayt">
+  <div class="talt"><span></span><span></span></div>
+  <div class="ust">4 · Ödünleşim</div>
+  <h2>Sonuçları nasıl okumalı?</h2>
+  <div class="izgara s2">
+    <div class="kart">
+      <h3>Kısıtlar</h3>
+      <ul>
+        <li>Enerji ölçülmedi; CPU süresi × TDP ile <b>tahmin edildi</b></li>
+        <li>Disk G/Ç, WAL’ın diske yazılma enerjisi, bellek ve boşta güç modelde yok</li>
+        <li>Arka plan süreçleri (ör. checkpoint) ölçülmedi</li>
+        <li>Tek makine, tek veri boyutu (2M), rastgele sıralı veri</li>
+        <li>Süreler çalıştırmadan çalıştırmaya değişebilir; kat oranlarını yaklaşık okuyun</li>
+      </ul>
+    </div>
+    <div class="kart">
+      <h3>Kaynakça</h3>
+      <ul>
+        <li>Ember / Our World in Data, <a href="https://ourworldindata.org/grapher/carbon-intensity-electricity">Carbon intensity of electricity</a></li>
+        <li>PostgreSQL belgeleri, <a href="https://www.postgresql.org/docs/18/indexes-types.html">Index Types</a></li>
+        <li>PostgreSQL belgeleri, <a href="https://www.postgresql.org/docs/18/using-explain.html">Using EXPLAIN</a></li>
+        <li>Proje: <a href="https://github.com/ruveydanurkaya/GreenSoftware-PostgreSQL">GreenSoftware-PostgreSQL</a></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 20 -->
+<section class="slayt kapak son">
+  <div class="talt"><span></span><span></span></div>
+  <h1>Dinlediğiniz için teşekkür ederiz.</h1>
+  <p>İndeks bir yatırımdır: okurken kazandırır, yazarken maliyet çıkarır.</p>
+  <div class="isimler">Kod ve veri: <a href="https://github.com/ruveydanurkaya/GreenSoftware-PostgreSQL">github.com/ruveydanurkaya/GreenSoftware-PostgreSQL</a></div>
+</section>
+
+</main>
+
+<nav id="kontrol" aria-label="Sunum kontrolleri">
+  <button type="button" id="geri" aria-label="Önceki slayt">← Geri</button>
+  <span id="sayac"></span>
+  <button type="button" id="ileri" aria-label="Sonraki slayt">İleri →</button>
+  <button type="button" id="tam">Tam ekran (F)</button>
+</nav>
+
+<script>
+(function(){
+  var sahne = document.getElementById('sahne');
+  var slaytlar = sahne.querySelectorAll('.slayt');
+  var n = 0;
+
+  function goster(i){
+    n = Math.max(0, Math.min(slaytlar.length - 1, i));
+    slaytlar.forEach(function(s, k){ s.classList.toggle('aktif', k === n); });
+    document.getElementById('sayac').textContent = (n + 1) + ' / ' + slaytlar.length;
+    history.replaceState(null, '', '#' + (n + 1));
+  }
+  slaytlar.forEach(function(s, k){
+    var no = s.querySelector('.talt span:last-child');
+    if (no) no.textContent = String(k + 1).padStart(2, '0') + ' / ' + slaytlar.length;
+  });
+  function olcekle(){
+    var o = Math.min(innerWidth / 1280, innerHeight / 720);
+    sahne.style.transform = 'translate(-50%,-50%) scale(' + o + ')';
+  }
+  function tamEkran(){
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  }
+
+  document.getElementById('geri').onclick = function(){ this.blur(); goster(n - 1); };
+  document.getElementById('ileri').onclick = function(){ this.blur(); goster(n + 1); };
+  document.getElementById('tam').onclick = function(){ this.blur(); tamEkran(); };
+
+  document.addEventListener('keydown', function(e){
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' '){ e.preventDefault(); goster(n + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); goster(n - 1); }
+    else if (e.key === 'Home') goster(0);
+    else if (e.key === 'End') goster(slaytlar.length - 1);
+    else if (e.key === 'f' || e.key === 'F') tamEkran();
+  });
+  addEventListener('resize', olcekle);
+  addEventListener('hashchange', function(){ goster((parseInt(location.hash.slice(1), 10) || 1) - 1); });
+
+  olcekle();
+  goster((parseInt(location.hash.slice(1), 10) || 1) - 1);
+})();
+</script>
+</body>
+</html>
