@@ -1,0 +1,14 @@
+-- Senaryo: btree | Aralık genişliği: 1gun
+
+Aggregate  (cost=3488.15..3488.16 rows=1 width=40) (actual time=2.007..2.009 rows=1.00 loops=1)
+  Buffers: shared hit=1055
+  ->  Bitmap Heap Scan on kullanicilar  (cost=22.95..3483.01 rows=1027 width=6) (actual time=0.696..1.686 rows=1063.00 loops=1)
+        Recheck Cond: ((kayit_zamani >= '2024-11-06 11:51:50'::timestamp without time zone) AND (kayit_zamani < '2024-11-07 11:51:50'::timestamp without time zone))
+        Heap Blocks: exact=1049
+        Buffers: shared hit=1055
+        ->  Bitmap Index Scan on ix_zaman  (cost=0.00..22.70 rows=1027 width=0) (actual time=0.400..0.400 rows=1063.00 loops=1)
+              Index Cond: ((kayit_zamani >= '2024-11-06 11:51:50'::timestamp without time zone) AND (kayit_zamani < '2024-11-07 11:51:50'::timestamp without time zone))
+              Index Searches: 1
+              Buffers: shared hit=6
+Planning Time: 0.120 ms
+Execution Time: 2.051 ms

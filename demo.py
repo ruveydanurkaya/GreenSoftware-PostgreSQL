@@ -57,6 +57,14 @@ SENARYOLAR = [
 # CodeCarbon'un ülke veri setindeki Türkiye değeri (~475 g/kWh).
 CO2_G_KWH = 475.0
 
+# Aralık genişliği testi: sorgu aralığı büyüdükçe indeksin avantajı nasıl değişiyor?
+# 1 saatlik aralık ana aralık testinde zaten ölçülür.
+GENISLIKLER = [
+    ("1gun", dt.timedelta(days=1)),
+    ("1ay", dt.timedelta(days=30)),
+    ("1yil", dt.timedelta(days=365)),
+]
+
 
 # --------------------------------------------------------------------------
 #  Ölçüm yardımcıları
@@ -181,6 +189,18 @@ def parametreler(satir, adet, tohum=7):
     return esit, aralik
 
 
+def genislik_parametreleri(genislik, adet, tohum=11):
+    """Verinin 5 yıllık zaman aralığı içinde, verilen genişlikte rastgele aralıklar."""
+    r = random.Random(tohum)
+    bas = dt.datetime(2021, 1, 1)
+    en_gec = 5 * 365 * 24 * 3600 - int(genislik.total_seconds())
+    sonuc = []
+    for _ in range(adet):
+        t0 = bas + dt.timedelta(seconds=r.randint(0, en_gec))
+        sonuc.append((t0, t0 + genislik))
+    return sonuc
+
+
 def sorgu_kosusu(cur, sql, params, hedef_sn, w):
     """Sorguyu hedef süre boyunca (en az 3 kez) tekrar tekrar çalıştırır."""
     n = 0
@@ -254,6 +274,20 @@ def senaryo_calistir(cur, a, kod, yontem, esit_p, aralik_p, w, tekrar_no):
         sonuc[f"{tur}_ms_sorgu"] = r["sure_sn"] * 1000 / r["adet"]
         sonuc[f"{tur}_mj_sorgu"] = r["enerji_j"] * 1000 / r["adet"]
         sonuc[f"{tur}_cpu_ms_sorgu"] = r["cpu_sn"] * 1000 / r["adet"]
+
+    # 3b) Aralık genişliği testi (eklemeden önce, tablo hâlâ ilk boyutundayken)
+    for etiket, genislik in GENISLIKLER:
+        prm = genislik_parametreleri(genislik, 1000)
+        cur.execute(SORGU_ARALIK, prm[0]); cur.fetchall()  # önbelleği ısıt
+        bilgi, metin = plan_al(cur, SORGU_ARALIK, prm[0])
+        r = sorgu_kosusu(cur, SORGU_ARALIK, prm, a.sure, w)
+        sonuc[f"g{etiket}_erisim"] = bilgi["erisim_yontemi"]
+        sonuc[f"g{etiket}_okunan_sayfa"] = bilgi["okunan_sayfa"]
+        sonuc[f"g{etiket}_ms_sorgu"] = r["sure_sn"] * 1000 / r["adet"]
+        sonuc[f"g{etiket}_mj_sorgu"] = r["enerji_j"] * 1000 / r["adet"]
+        if tekrar_no == 1:
+            (PLANLAR / f"{kod}_aralik_{etiket}.txt").write_text(
+                f"-- Senaryo: {kod} | Aralık genişliği: {etiket}\n\n{metin}\n", encoding="utf-8")
 
     # 4) Toplu veri ekleme
     # WAL miktarı, PostgreSQL'in bu INSERT ifadesine özel sayacından okunur

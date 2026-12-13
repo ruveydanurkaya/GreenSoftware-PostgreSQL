@@ -1,9 +1,9 @@
 -- Senaryo: indekssiz | Sorgu türü: esitlik
 -- SELECT * FROM kullanicilar WHERE eposta = 'ddf9ce05359bdaf062cc71e915171027@ornek.com'
 
-Seq Scan on kullanicilar  (cost=0.00..51688.00 rows=1 width=72) (actual time=278.952..792.416 rows=1 loops=1)
+Seq Scan on kullanicilar  (cost=0.00..51688.00 rows=1 width=72) (actual time=190.180..564.611 rows=1.00 loops=1)
   Filter: (eposta = 'ddf9ce05359bdaf062cc71e915171027@ornek.com'::text)
   Rows Removed by Filter: 1999999
-  Buffers: shared hit=2368 read=24320
-Planning Time: 0.065 ms
-Execution Time: 792.438 ms
+  Buffers: shared hit=2492 read=24196
+Planning Time: 0.063 ms
+Execution Time: 564.635 ms

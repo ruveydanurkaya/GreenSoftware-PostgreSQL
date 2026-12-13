@@ -1,0 +1,10 @@
+-- Senaryo: hash | Aralık genişliği: 1ay
+
+Aggregate  (cost=56882.81..56882.82 rows=1 width=40) (actual time=651.335..651.336 rows=1.00 loops=1)
+  Buffers: shared hit=11181 read=15532
+  ->  Seq Scan on kullanicilar  (cost=0.00..56713.00 rows=33961 width=6) (actual time=0.027..635.428 rows=33199.00 loops=1)
+        Filter: ((kayit_zamani >= '2024-11-06 11:51:50'::timestamp without time zone) AND (kayit_zamani < '2024-12-06 11:51:50'::timestamp without time zone))
+        Rows Removed by Filter: 1966801
+        Buffers: shared hit=11181 read=15532
+Planning Time: 0.069 ms
+Execution Time: 651.367 ms

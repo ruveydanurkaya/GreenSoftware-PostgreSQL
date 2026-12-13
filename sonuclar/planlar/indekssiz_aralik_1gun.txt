@@ -1,0 +1,10 @@
+-- Senaryo: indekssiz | Aralık genişliği: 1gun
+
+Aggregate  (cost=56694.18..56694.19 rows=1 width=40) (actual time=531.026..531.028 rows=1.00 loops=1)
+  Buffers: shared hit=4560 read=22128
+  ->  Seq Scan on kullanicilar  (cost=0.00..56688.00 rows=1236 width=6) (actual time=1.256..529.381 rows=1063.00 loops=1)
+        Filter: ((kayit_zamani >= '2024-11-06 11:51:50'::timestamp without time zone) AND (kayit_zamani < '2024-11-07 11:51:50'::timestamp without time zone))
+        Rows Removed by Filter: 1998937
+        Buffers: shared hit=4560 read=22128
+Planning Time: 0.131 ms
+Execution Time: 531.077 ms

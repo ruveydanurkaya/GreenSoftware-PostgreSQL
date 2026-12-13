@@ -162,21 +162,28 @@ def hepsini_ciz(ozet):
     kaydet(fig, "grafik5_indeks_olusturma.png", olcum_notu)
 
     # --- 6) Başabaş noktası (eşitlik sorgusu)
+    # İki hesap yapılır:
+    #   yalnız kurulum : eposta indeksini oluşturma enerjisi
+    #   kurulum+yazma  : buna A['ekleme'] satır eklerken harcanan EK enerji de eklenir.
+    # Ek yazma enerjisi iki indeksin (eposta + kayit_zamani) toplamıdır, yani
+    # yalnızca eposta indeksi için bir ÜST SINIRDIR.
     e0 = S["indekssiz"]["esitlik_mj_sorgu"] / 1000  # J/sorgu
-    basabas = {}
+    basabas, basabas_kurulum, sabit = {}, {}, {}
     for k in ("btree", "hash"):
         ek = S[k]["esitlik_mj_sorgu"] / 1000
         kur = S[k]["olusturma_eposta_j"]
-        basabas[k] = kur / (e0 - ek) if e0 > ek else float("inf")
-    xmax = max(v for v in basabas.values() if v != float("inf")) * 4
-    xmax = max(xmax, 10)
+        sabit[k] = kur + max(0.0, S[k]["ekleme_j"] - S["indekssiz"]["ekleme_j"])
+        basabas_kurulum[k] = kur / (e0 - ek) if e0 > ek else float("inf")
+        basabas[k] = sabit[k] / (e0 - ek) if e0 > ek else float("inf")
+    sonlu = [v for v in basabas.values() if v != float("inf")]
+    xmax = max(max(sonlu, default=0) * 2, 10)
     fig, ax = plt.subplots(figsize=(11, 5.6))
     xs = [xmax * i / 200 for i in range(201)]
     ax.plot(xs, [e0 * x for x in xs], color=RENK["indekssiz"], lw=2, label="İndekssiz")
     for k in ("btree", "hash"):
         ek = S[k]["esitlik_mj_sorgu"] / 1000
-        kur = S[k]["olusturma_eposta_j"]
-        ax.plot(xs, [kur + ek * x for x in xs], color=RENK[k], lw=2, label=f"{AD[k]} (kurulum dahil)")
+        ax.plot(xs, [sabit[k] + ek * x for x in xs], color=RENK[k], lw=2,
+                label=f"{AD[k]} (kurulum + yazma maliyeti)")
         b = basabas[k]
         if b != float("inf") and b <= xmax:
             ax.plot([b], [e0 * b], "o", ms=9, color=RENK[k], mec="white", mew=2, zorder=5)
@@ -186,7 +193,7 @@ def hepsini_ciz(ozet):
             ax.text(b + xmax * 0.015, e0 * b - ymax * 0.02, f"{AD[k]} başabaş: ~{tr(b, 0)} sorgu",
                     fontsize=12, fontweight="bold", color=METIN, ha="left", va="top")
     x_not = xmax * 0.62
-    ust_cizgi = max(S[k]["olusturma_eposta_j"] for k in ("btree", "hash"))
+    ust_cizgi = max(sabit.values())
     ax.text(x_not, (ust_cizgi + e0 * x_not) / 2,
             "Başabaş noktasından sonra\nindeks her sorguda enerji kazandırır",
             fontsize=12, color=IKINCIL, ha="left", va="center")
@@ -196,11 +203,13 @@ def hepsini_ciz(ozet):
     ax.set_ylim(0, None)
     ax.grid(color=IZGARA)
     ax.legend(frameon=False, loc="upper left")
-    ax.set_title("İndeks, kendi kurulum enerjisini kaç sorguda geri öder?", loc="left")
+    ax.set_title(f"İndeks, kurulum + {tr(A['ekleme'], 0)} satır yazma enerjisini kaç aramada geri öder?",
+                 loc="left")
     kaydet(fig, "grafik6_basabas_noktasi.png", olcum_notu)
 
-    ozet_md_yaz(ozet, basabas)
-    sunum_grafikleri(ozet, basabas)
+    genislik_grafigi(ozet, olcum_notu)
+    ozet_md_yaz(ozet, basabas, basabas_kurulum)
+    sunum_grafikleri(ozet, basabas, sabit)
     print(f"Grafikler    : {GRAFIK}")
     print(f"Özet tablo   : {SONUC / 'ozet.md'}")
 
@@ -224,31 +233,104 @@ def sade_cubuk(dosya, degerler, birim):
     plt.close(fig)
 
 
-def sunum_grafikleri(ozet, basabas):
+GENISLIK = [("aralik", "1 saat"), ("g1gun", "1 gün"), ("g1ay", "1 ay"), ("g1yil", "1 yıl")]
+
+
+def genislik_var(S):
+    """Eski ozet.json dosyalarında aralık genişliği testi yoktur."""
+    return all(f"{on}_ms_sorgu" in S[k] for k in S for on, _ in GENISLIK)
+
+
+def genislik_grafigi(ozet, olcum_notu):
     S = ozet["senaryolar"]
+    if not genislik_var(S):
+        return
+    K = ["indekssiz", "btree", "hash"]
+    for dosya, boyut_, not_ in (("grafik7_aralik_genisligi.png", (13, 5.6), olcum_notu),
+                                ("sunum_genislik.png", (13, 4.4), None)):
+        fig, ax = plt.subplots(figsize=boyut_)
+        gen = 0.27
+        for j, k in enumerate(K):
+            vals = [S[k][f"{on}_ms_sorgu"] for on, _ in GENISLIK]
+            xs = [i + (j - 1) * gen for i in range(len(GENISLIK))]
+            ax.bar(xs, vals, width=gen, color=RENK[k], label=AD[k], edgecolor="white", linewidth=1, zorder=3)
+            for xx, v in zip(xs, vals):
+                ax.text(xx, v * 1.12, akilli(v), ha="center", va="bottom", fontsize=11,
+                        fontweight="bold", color=METIN)
+        ax.set_yscale("log")
+        # alt sınır 0,1 ms: çubuk boyları yanıltmasın; etiketler düz sayı olsun
+        ax.set_ylim(0.1, ax.get_ylim()[1] * 6)
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}".replace(".", ",")))
+        ax.set_xticks(range(len(GENISLIK)), [ad for _, ad in GENISLIK], fontsize=14)
+        ax.set_ylabel("Sorgu süresi, ms (logaritmik)")
+        ax.grid(axis="y", color=IZGARA, zorder=0)
+        ax.tick_params(axis="x", length=0)
+        ax.legend(frameon=False, loc="upper left", ncol=3)
+        ax.set_title("Sorgu aralığı büyüdükçe indeksin avantajı", loc="left")
+        kaydet(fig, dosya, not_)
+
+
+def disk_grafigi(S):
+    """Her senaryonun toplam disk kullanımı: tablo + iki indeks (yığılmış çubuk)."""
     K = ["indekssiz", "btree", "hash"]
     mb = lambda b: b / 1024 / 1024  # noqa: E731
+    parcalar = [("tablo_bayt", "Tablo", "#bdbdbd"),
+                ("ix_eposta_bayt", "eposta indeksi", "#5b4b8a"),
+                ("ix_zaman_bayt", "kayit_zamani indeksi", "#c9a227")]
+    fig, ax = plt.subplots(figsize=(13, 5.2))
+    alt = [0.0, 0.0, 0.0]
+    for alan, etiket, renk in parcalar:
+        vals = [mb(S[k][alan]) for k in K]
+        ax.bar(range(3), vals, bottom=alt, width=0.55, color=renk, label=etiket,
+               edgecolor="white", linewidth=2, zorder=3)
+        for i, v in enumerate(vals):
+            if v > 0:
+                ax.text(i, alt[i] + v / 2, f"{tr(v, 0)} MB", ha="center", va="center", fontsize=15,
+                        fontweight="bold", color="white" if renk == "#5b4b8a" else METIN)
+        alt = [x + v for x, v in zip(alt, vals)]
+    for i, toplam in enumerate(alt):
+        ax.text(i, toplam + max(alt) * 0.02, f"Toplam {tr(toplam, 0)} MB", ha="center", va="bottom",
+                fontsize=20, fontweight="bold", color=METIN)
+    ax.set_xticks(range(3), [AD[k] for k in K], fontsize=22, color=METIN)
+    ax.set_ylim(0, max(alt) * 1.15)
+    ax.set_yticks([])
+    ax.spines[["left", "top", "right"]].set_visible(False)
+    ax.tick_params(axis="x", length=0, pad=10)
+    ax.legend(frameon=False, loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=15)
+    fig.tight_layout()
+    fig.savefig(GRAFIK / "sunum_disk.png", facecolor="white", bbox_inches="tight")
+    plt.close(fig)
+
+
+def sunum_grafikleri(ozet, basabas, sabit):
+    S = ozet["senaryolar"]
+    K = ["indekssiz", "btree", "hash"]
     sade_cubuk("sunum_arama.png", [S[k]["esitlik_ms_sorgu"] for k in K], "ms")
     sade_cubuk("sunum_aralik.png", [S[k]["aralik_ms_sorgu"] for k in K], "ms")
     sade_cubuk("sunum_ekleme.png", [S[k]["ekleme_sn"] for k in K], "sn")
-    sade_cubuk("sunum_disk.png", [mb(S[k]["ix_eposta_bayt"]) for k in K], "MB")
+    disk_grafigi(S)
 
     # Başabaş: sade çizgi grafiği
     e0 = S["indekssiz"]["esitlik_mj_sorgu"] / 1000
-    xmax = max(basabas.values()) * 3
+    sonlu = [v for v in basabas.values() if v != float("inf")]
+    xmax = max(max(sonlu, default=0) * 2, 10)
     xs = [xmax * i / 100 for i in range(101)]
     fig, ax = plt.subplots(figsize=(13, 4.4))
     ax.plot(xs, [e0 * x for x in xs], color=RENK["indekssiz"], lw=4)
     ax.text(xmax * 0.97, e0 * xmax * 0.97, "İndekssiz", ha="right", va="bottom", fontsize=22,
             fontweight="bold", color=METIN)
     for k in ("btree", "hash"):
-        kur = S[k]["olusturma_eposta_j"]
+        kur = sabit[k]
         ek = S[k]["esitlik_mj_sorgu"] / 1000
         ax.plot(xs, [kur + ek * x for x in xs], color=RENK[k], lw=4)
-        ax.text(xmax * 0.99, kur + ek * xmax + e0 * xmax * 0.02, AD[k], ha="right", va="bottom",
+        # alttaki çizginin etiketi çizginin altına yazılır, böylece iki etiket çakışmaz
+        altta = sabit[k] < max(sabit.values())
+        ax.text(xmax * 0.99, kur + ek * xmax + e0 * xmax * (-0.02 if altta else 0.02), AD[k],
+                ha="right", va="top" if altta else "bottom",
                 fontsize=22, fontweight="bold", color=METIN)
         b = basabas[k]
-        ax.plot([b], [e0 * b], "o", ms=16, color=RENK[k], mec="white", mew=3, zorder=5)
+        if b != float("inf"):
+            ax.plot([b], [e0 * b], "o", ms=16, color=RENK[k], mec="white", mew=3, zorder=5)
     ax.set_xlim(0, xmax)
     ax.set_ylim(0, e0 * xmax * 1.08)
     ax.set_xlabel("Arama sayısı", fontsize=20, color=METIN)
@@ -261,7 +343,7 @@ def sunum_grafikleri(ozet, basabas):
     plt.close(fig)
 
 
-def ozet_md_yaz(ozet, basabas):
+def ozet_md_yaz(ozet, basabas, basabas_kurulum):
     S, A = ozet["senaryolar"], ozet["ayarlar"]
     K = ["indekssiz", "btree", "hash"]
     mb = lambda b: b / 1024 / 1024  # noqa: E731
@@ -321,8 +403,12 @@ def ozet_md_yaz(ozet, basabas):
         f"B-Tree'de **{tr(kat(b['ekleme_j'], n['ekleme_j']), 1)} kat**, Hash'te **{tr(kat(h['ekleme_j'], n['ekleme_j']), 1)} kat** artırıyor; "
         f"diske yazılan WAL B-Tree'de {tr(kat(b['ekleme_wal_bayt'], n['ekleme_wal_bayt']), 1)} kat, "
         f"Hash'te {tr(kat(h['ekleme_wal_bayt'], n['ekleme_wal_bayt']), 1)} kat.",
-        f"- **Başabaş noktası (eşitlik sorgusu):** eposta indeksinin kurulum enerjisi "
-        f"B-Tree'de ~**{tr(basabas['btree'], 0)}**, Hash'te ~**{tr(basabas['hash'], 0)}** sorguda geri ödeniyor.",
+        f"- **Başabaş noktası, yalnız kurulum:** eposta indeksinin kurulum enerjisi "
+        f"B-Tree'de ~**{tr(basabas_kurulum['btree'], 0)}**, Hash'te ~**{tr(basabas_kurulum['hash'], 0)}** "
+        f"eşitlik sorgusunda geri ödeniyor.",
+        f"- **Başabaş noktası, kurulum + yazma:** {tr(A['ekleme'], 0)} satır eklemenin ek enerjisi de sayılırsa "
+        f"B-Tree'de ~**{tr(basabas['btree'], 0)}**, Hash'te ~**{tr(basabas['hash'], 0)}** sorgu gerekiyor "
+        f"(ek yazma enerjisi iki indeksin toplamıdır, yani üst sınırdır).",
     ]
     # 1 milyon eşitlik sorgusunun CO2'si
     L += [
@@ -330,6 +416,13 @@ def ozet_md_yaz(ozet, basabas):
         f"B-Tree {tr(co2(b['esitlik_mj_sorgu'] * 1000), 2)} g CO₂, Hash {tr(co2(h['esitlik_mj_sorgu'] * 1000), 2)} g CO₂ "
         f"(enerji: {tr(n['esitlik_mj_sorgu'] / 3.6, 2)} / {tr(b['esitlik_mj_sorgu'] / 3.6, 3)} / {tr(h['esitlik_mj_sorgu'] / 3.6, 3)} Wh).",
     ]
+    if genislik_var(S):
+        L += ["", "## Aralık genişliği testi", "",
+              "| Aralık | İndekssiz (ms) | B-Tree (ms) | B-Tree erişimi | Hash (ms) |",
+              "|---|---:|---:|---|---:|"]
+        for on, ad in GENISLIK:
+            L.append(f"| {ad} | {tr(n[on + '_ms_sorgu'], 2)} | {tr(b[on + '_ms_sorgu'], 2)} | "
+                     f"{b[on + '_erisim']} | {tr(h[on + '_ms_sorgu'], 2)} |")
     (SONUC / "ozet.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
